@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { runShim, shimFixture, writeStubCli, type ShimFixture } from "./helper.ts";
 import { SHIM_FILE_NAME, assertShimFileName } from "../../src/shim.ts";
 
@@ -37,7 +37,7 @@ test("SPECSTRIDE_BIN wins over the search path", () => {
     const explicit = writeStubCli(fx, 1, 0, "explicit-cli");
     const run = runShim(fx, ["status"], {
       SPECSTRIDE_BIN: explicit,
-      PATH: `${fx.stubs}:/usr/bin:/bin`,
+      PATH: `${fx.stubs}:${dirname(process.execPath)}:/usr/bin:/bin`,
     });
     assert.equal(run.status, 0, `the explicit CLI answered: ${run.stderr}`);
     assert.deepEqual(run.argvLines.map((line) => line.argv), [["--protocol"], ["status"]]);
@@ -72,7 +72,7 @@ test("the shim's own directory is excluded from the search path", () => {
     );
     chmodSync(nextToShim, 0o755);
     const run = runShim(fx, ["status"], {
-      PATH: `${fx.bin}:${fx.stubs}:/usr/bin:/bin`,
+      PATH: `${fx.bin}:${fx.stubs}:${dirname(process.execPath)}:/usr/bin:/bin`,
       SPECSTRIDE_BIN: undefined,
     });
     assert.equal(run.status, 0);

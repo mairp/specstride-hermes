@@ -33,21 +33,32 @@ jobs:
       # `hermes plugins validate` step can run (OD-6, U-150-12). The commit
       # is the one the host-facts table is pinned to (0.22.2, d923a5eb48).
       - name: Install pinned hermes-agent
+        timeout-minutes: 15
+        # Hermes builds no wheel or sdist ("distributed via the shell
+        # installer, Docker image, or Nix"); an editable install of the
+        # pinned checkout is the supported way to get it from source.
         run: |
-          python -m venv .venv-hermes
-          .venv-hermes/bin/pip install \
-            "hermes-agent @ git+https://github.com/NousResearch/hermes-agent@d923a5eb487a17c0a68801bba9ef0f56c81040a8"
+          git clone --filter=blob:none --quiet https://github.com/NousResearch/hermes-agent "$RUNNER_TEMP/hermes-agent"
+          git -C "$RUNNER_TEMP/hermes-agent" checkout --quiet d923a5eb487a17c0a68801bba9ef0f56c81040a8
+          pip install --quiet uv
+          uv venv --quiet --python "$(command -v python)" .venv-hermes
+          VIRTUAL_ENV="$PWD/.venv-hermes" uv pip install --quiet -e "$RUNNER_TEMP/hermes-agent" pytest
           echo "$PWD/.venv-hermes/bin" >> "$GITHUB_PATH"
 
-      # Research R12: no provider credential is set, and outbound traffic to
-      # every host except GitHub and the npm registry is rejected before the
-      # gate runs. pypi.org and files.pythonhosted.org stay open only until
-      # the Hermes install step above has finished.
+      # Research R12: no provider credential is set, and every model
+      # provider host (tests/helpers/provider-hosts.json, the list the DNS
+      # hook below refuses) is rejected at the firewall before the gate runs.
+      # Rejecting ALL other TCP also cut the runner's own link to the Actions
+      # service ("the hosted runner lost communication"), so the block names
+      # the providers instead.
       - name: Block model providers
         run: |
-          sudo iptables -A OUTPUT -d github.com -j ACCEPT || true
-          sudo iptables -A OUTPUT -d registry.npmjs.org -j ACCEPT || true
-          sudo iptables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset || true
+          for host in $(jq -r '.hosts[]' tests/helpers/provider-hosts.json); do
+            for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
+              sudo iptables -A OUTPUT -d "$ip" -p tcp -j REJECT --reject-with tcp-reset
+            done
+          done
+          sudo iptables -S OUTPUT | grep -c REJECT
           env | grep -iE '(^|_)(API_KEY|ANTHROPIC|OPENAI|DEEPSEEK|GEMINI)' && exit 1 || true
 
       - name: Install dependencies
@@ -59,7 +70,9 @@ jobs:
       - name: Gate
         run: npm run gate
         env:
-          NODE_OPTIONS: "--import=./tests/helpers/no-model-dns.mjs"
+          # Absolute: child node processes run in other directories and
+          # cannot resolve a relative --import.
+          NODE_OPTIONS: "--import=${{ github.workspace }}/tests/helpers/no-model-dns.mjs"
 
       - name: Python glue tests
         run: python -m pytest hermes-plugin/tests
