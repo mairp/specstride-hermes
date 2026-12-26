@@ -36,7 +36,7 @@ jobs:
         run: |
           python -m venv .venv-hermes
           .venv-hermes/bin/pip install \
-            "hermes-agent @ git+https://github.com/hermes-agent/hermes-agent@d923a5eb48"
+            "hermes-agent @ git+https://github.com/NousResearch/hermes-agent@d923a5eb487a17c0a68801bba9ef0f56c81040a8"
           echo "$PWD/.venv-hermes/bin" >> "$GITHUB_PATH"
 
       # Research R12: no provider credential is set, and outbound traffic to
