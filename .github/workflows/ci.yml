@@ -33,10 +33,14 @@ jobs:
       # `hermes plugins validate` step can run (OD-6, U-150-12). The commit
       # is the one the host-facts table is pinned to (0.22.2, d923a5eb48).
       - name: Install pinned hermes-agent
+        # Hermes builds no wheel or sdist ("distributed via the shell
+        # installer, Docker image, or Nix"); an editable install of the
+        # pinned checkout is the supported way to get it from source.
         run: |
+          git clone --filter=blob:none --quiet https://github.com/NousResearch/hermes-agent "$RUNNER_TEMP/hermes-agent"
+          git -C "$RUNNER_TEMP/hermes-agent" checkout --quiet d923a5eb487a17c0a68801bba9ef0f56c81040a8
           python -m venv .venv-hermes
-          .venv-hermes/bin/pip install \
-            "hermes-agent @ git+https://github.com/NousResearch/hermes-agent@d923a5eb487a17c0a68801bba9ef0f56c81040a8"
+          .venv-hermes/bin/pip install --quiet -e "$RUNNER_TEMP/hermes-agent" pytest
           echo "$PWD/.venv-hermes/bin" >> "$GITHUB_PATH"
 
       # Research R12: no provider credential is set, and outbound traffic to
@@ -59,7 +63,9 @@ jobs:
       - name: Gate
         run: npm run gate
         env:
-          NODE_OPTIONS: "--import=./tests/helpers/no-model-dns.mjs"
+          # Absolute: child node processes run in other directories and
+          # cannot resolve a relative --import.
+          NODE_OPTIONS: "--import=${{ github.workspace }}/tests/helpers/no-model-dns.mjs"
 
       - name: Python glue tests
         run: python -m pytest hermes-plugin/tests
